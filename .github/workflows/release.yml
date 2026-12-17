@@ -59,8 +59,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.${GITHUB_RUN_NUMBER}"
+          cp build/app/outputs/flutter-apk/app-release.apk Adzan_Pro.apk
           gh release create "$TAG" \
-            build/app/outputs/flutter-apk/app-release.apk#Adzan_Pro.apk \
+            Adzan_Pro.apk \
             --title "Adzan_Pro $TAG" \
             --notes "Rilis otomatis Adzan_Pro. Unduh Adzan_Pro.apk untuk alarm dan suara adzan latar belakang Android."
 
