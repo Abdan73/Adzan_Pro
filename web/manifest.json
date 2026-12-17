@@ -1,0 +1,35 @@
+{
+    "name": "أَرِحْنَا بِالصَّلَاةِ — AdzanPro",
+    "short_name": "أَرِحْنَا بِالصَّلَاةِ",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#064E3B",
+    "theme_color": "#047857",
+    "description": "Ya Bilal, Arihnaa Bisholat — Jadwal Sholat, Kompas Kiblat, dan Al-Qur'an Digital.",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}
