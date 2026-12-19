@@ -32,6 +32,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   static const String _prefCityKey = 'selected_kota_v1';
+  static const String _prefManualCityKey = 'selected_kota_manual_v1';
   static const String _prefPrayerTogglesKey = 'prayer_adzan_toggles_v1';
 
   final MyQuranService _myQuranService = MyQuranService();
@@ -43,6 +44,7 @@ class _HomeShellState extends State<HomeShell> {
   Timer? _ticker;
 
   KotaKabupaten? _selectedKota;
+  bool _manualCitySelected = false;
   JadwalSholat? _jadwal;
   JadwalSholat? _jadwalBesok;
   List<JadwalSholat> _jadwalHorizon = const [];
@@ -104,6 +106,7 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _loadSavedPreferences() async {
     final prefs = await SharedPreferences.getInstance();
 
+    _manualCitySelected = prefs.getBool(_prefManualCityKey) ?? false;
     final rawCity = prefs.getString(_prefCityKey);
     if (rawCity != null) {
       try {
@@ -127,11 +130,15 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  Future<void> _saveKota(KotaKabupaten kota) async {
+  Future<void> _saveKota(KotaKabupaten kota, {bool isManual = false}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_prefCityKey, jsonEncode(kota.toJson()));
+    await prefs.setBool(_prefManualCityKey, isManual);
     if (mounted) {
-      setState(() => _selectedKota = kota);
+      setState(() {
+        _selectedKota = kota;
+        _manualCitySelected = isManual;
+      });
     }
   }
 
@@ -174,10 +181,11 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _refreshLocationFromGps() async {
+    if (_manualCitySelected) return;
     final gpsKota = await _detectGpsKota();
     if (gpsKota == null) return;
     if (_selectedKota?.id == gpsKota.id) return;
-    await _saveKota(gpsKota);
+    await _saveKota(gpsKota, isManual: false);
     await _loadJadwal();
   }
 
@@ -189,13 +197,15 @@ class _HomeShellState extends State<HomeShell> {
 
     try {
       var kota = _selectedKota;
-      final gpsKota = await _detectGpsKota();
-      if (gpsKota != null) {
-        kota = gpsKota;
-        await _saveKota(gpsKota);
-      } else {
-        kota ??= await _myQuranService.fetchDefaultJakarta();
-        await _saveKota(kota);
+      if (kota == null) {
+        kota =
+            await _detectGpsKota() ??
+            await _locationService.detectMatchingMyQuranCity(
+              _myQuranService,
+              requestPermissionIfDenied: false,
+            ) ??
+            await _myQuranService.fetchDefaultJakarta();
+        await _saveKota(kota, isManual: false);
       }
 
       final today = DateTime.now();
@@ -213,40 +223,69 @@ class _HomeShellState extends State<HomeShell> {
         );
       } catch (_) {}
 
-      final jadwalHorizon = <JadwalSholat>[jadwal];
-      for (var dayOffset = 1; dayOffset < 14; dayOffset++) {
-        final date = today.add(Duration(days: dayOffset));
-        try {
-          jadwalHorizon.add(
-            await _myQuranService.getJadwalHarian(kota: kota, date: date),
-          );
-        } catch (_) {}
-      }
-      if (jadwalHorizon.length < 2 && besok != null) {
-        jadwalHorizon.add(besok);
-      }
-
+      final initialHorizon = <JadwalSholat>[jadwal, ?besok];
       final count = await _adzanService.scheduleDailyPrayers(
         jadwal: jadwal,
         jadwalBesok: besok,
         enabledPrayers: _enabledPrayers,
-        jadwalHorizon: jadwalHorizon,
+        jadwalHorizon: initialHorizon,
       );
 
       if (!mounted) return;
       setState(() {
         _jadwal = jadwal;
         _jadwalBesok = besok;
-        _jadwalHorizon = jadwalHorizon;
+        _jadwalHorizon = initialHorizon;
         _scheduledCount = count;
         _isLoadingJadwal = false;
       });
+
+      // Muat horizon 14 hari secara paralel di latar belakang agar tampilan awal instan
+      // sekaligus alarm Android tetap terjadwal penuh hingga 2 minggu ke depan.
+      unawaited(_loadExtendedHorizonInBackground(kota, today, jadwal, besok));
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _jadwalError = e.toString();
         _isLoadingJadwal = false;
       });
+    }
+  }
+
+  Future<void> _loadExtendedHorizonInBackground(
+    KotaKabupaten kota,
+    DateTime today,
+    JadwalSholat jadwalHariIni,
+    JadwalSholat? besok,
+  ) async {
+    final futures = <Future<JadwalSholat?>>[];
+    for (var dayOffset = 2; dayOffset < 14; dayOffset++) {
+      final date = today.add(Duration(days: dayOffset));
+      futures.add(
+        _myQuranService
+            .getJadwalHarian(kota: kota, date: date)
+            .then<JadwalSholat?>((v) => v)
+            .catchError((_) => null),
+      );
+    }
+
+    final extraDays = await Future.wait(futures);
+    final fullHorizon = <JadwalSholat>[
+      jadwalHariIni,
+      ?besok,
+      ...extraDays.whereType<JadwalSholat>(),
+    ];
+
+    if (!mounted || _selectedKota?.id != kota.id) return;
+    _jadwalHorizon = fullHorizon;
+    final count = await _adzanService.scheduleDailyPrayers(
+      jadwal: jadwalHariIni,
+      jadwalBesok: besok,
+      enabledPrayers: _enabledPrayers,
+      jadwalHorizon: fullHorizon,
+    );
+    if (mounted) {
+      setState(() => _scheduledCount = count);
     }
   }
 
@@ -271,7 +310,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _onEnableNotificationsAndAudio() async {
-    final granted = await _adzanService.requestPermissionsAndWarmupAudio();
+    final granted = await _adzanService.enablePersistentReminders();
     await _rescheduleAlarms();
     if (_jadwal != null) {
       await _adzanService.suppressCurrentMinute(
@@ -285,11 +324,23 @@ class _HomeShellState extends State<HomeShell> {
       SnackBar(
         content: Text(
           granted
-              ? 'Alarm & suara adzan aktif ($_scheduledCount jadwal terjadwal untuk hari ini & besok).'
-              : 'Izin notifikasi sistem belum diberikan; pengingat dalam aplikasi tetap aktif.',
+              ? 'Notifikasi & alarm adzan AKTIF TERUS ($_scheduledCount jadwal terjadwal) sampai Anda menonaktifkannya.'
+              : 'Pengingat dalam aplikasi AKTIF TERUS. Berikan izin notifikasi sistem agar muncul saat aplikasi ditutup.',
         ),
       ),
     );
+  }
+
+  Future<void> _onDisableNotificationsAndAudio() async {
+    await _adzanService.disablePersistentReminders();
+    if (mounted) {
+      setState(() => _scheduledCount = 0);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Semua notifikasi & alarm adzan telah dinonaktifkan.'),
+        ),
+      );
+    }
   }
 
   Future<void> _openCitySearchSheet() async {
@@ -304,7 +355,7 @@ class _HomeShellState extends State<HomeShell> {
     );
 
     if (chosen != null) {
-      await _saveKota(chosen);
+      await _saveKota(chosen, isManual: true);
       await _loadJadwal();
     }
   }
@@ -326,6 +377,7 @@ class _HomeShellState extends State<HomeShell> {
         onPickCity: _openCitySearchSheet,
         onTogglePrayer: _onTogglePrayer,
         onEnableNotificationsAndAudio: _onEnableNotificationsAndAudio,
+        onDisableNotificationsAndAudio: _onDisableNotificationsAndAudio,
         onRescheduleRequested: _rescheduleAlarms,
       ),
       const KiblatTab(),
