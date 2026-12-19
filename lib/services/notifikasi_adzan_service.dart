@@ -54,6 +54,7 @@ class NotifikasiAdzanService {
   static const String _prefPreWarningEnabledKey = 'pre_warning_enabled_v1';
   static const String _prefPreWarningMinutesKey = 'pre_warning_minutes_v1';
   static const String _prefAdzanSourceKey = 'adzan_source_v1';
+  static const String _prefMasterEnabledKey = 'adzan_master_enabled_v1';
 
   static const String customAdzanStorageKey = 'adzan_custom';
   static const String customPreWarningStorageKey = 'pre_warning_custom';
@@ -94,7 +95,14 @@ class NotifikasiAdzanService {
   final ValueNotifier<String?> activeAdzanPrayer = ValueNotifier<String?>(null);
   final ValueNotifier<bool> useOnlineAudio = ValueNotifier<bool>(false);
   final ValueNotifier<bool> notificationsReady = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> masterReminderEnabled = ValueNotifier<bool>(false);
   final ValueNotifier<bool> exactAlarmsReady = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> nativeAlarmsReady = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> batteryOptimizationReady = ValueNotifier<bool>(
+    false,
+  );
+  final ValueNotifier<bool> dndAccessReady = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> fullScreenIntentReady = ValueNotifier<bool>(false);
   final ValueNotifier<String?> audioStatusNote = ValueNotifier<String?>(null);
   final ValueNotifier<AdzanAlertEvent?> latestAlert =
       ValueNotifier<AdzanAlertEvent?>(null);
@@ -155,6 +163,7 @@ class NotifikasiAdzanService {
     useOnlineAudio.value = prefs.getBool(_prefUseOnlineAudioKey) ?? false;
     preWarningEnabled.value = prefs.getBool(_prefPreWarningEnabledKey) ?? true;
     preWarningMinutes.value = prefs.getInt(_prefPreWarningMinutesKey) ?? 10;
+    masterReminderEnabled.value = prefs.getBool(_prefMasterEnabledKey) ?? false;
     final savedAdzanSource =
         prefs.getString(_prefAdzanSourceKey) ?? 'preset_mekkah';
     adzanSource.value = savedAdzanSource == 'builtin'
@@ -232,6 +241,7 @@ class NotifikasiAdzanService {
       );
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         await _createAndroidNotificationChannels();
+        await refreshAndroidCapabilities();
         final androidPlugin = _notifications
             .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin
@@ -239,7 +249,16 @@ class NotifikasiAdzanService {
         exactAlarmsReady.value =
             (await androidPlugin?.canScheduleExactNotifications()) ?? false;
       }
-      notificationsReady.value = ok ?? true;
+      if (kIsWeb) {
+        final webPlugin = _notifications
+            .resolvePlatformSpecificImplementation<
+              WebFlutterLocalNotificationsPlugin
+            >();
+        notificationsReady.value =
+            webPlugin?.permissionStatus == WebNotificationPermission.granted;
+      } else {
+        notificationsReady.value = ok ?? true;
+      }
     } catch (e) {
       debugPrint('Inisialisasi notifikasi dilewati pada lingkungan ini: $e');
       notificationsReady.value = false;
@@ -331,6 +350,35 @@ class NotifikasiAdzanService {
     preWarningMinutes.value = minutes;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_prefPreWarningMinutesKey, minutes);
+  }
+
+  /// Mengaktifkan pengingat adzan secara permanen sampai pengguna menonaktifkannya.
+  Future<bool> enablePersistentReminders() async {
+    final granted = await requestPermissionsAndWarmupAudio();
+    masterReminderEnabled.value = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefMasterEnabledKey, true);
+    return granted;
+  }
+
+  /// Menonaktifkan semua pengingat adzan (native Android, notifikasi terjadwal, web timer, dan audio).
+  Future<void> disablePersistentReminders() async {
+    await initialize();
+    masterReminderEnabled.value = false;
+    nativeAlarmsReady.value = false;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefMasterEnabledKey, false);
+
+    await _cancelPrayerNotifications();
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _nativeAdzanChannel.invokeMethod<void>('cancelAlarms');
+      } catch (e) {
+        debugPrint('Gagal membatalkan alarm native Android: $e');
+      }
+    }
+    await stopAdzan();
+    audioStatusNote.value = 'Pengingat & alarm adzan dinonaktifkan.';
   }
 
   /// Memilih file audio dari perangkat (MP3/WAV/OGG/M4A) dan menyimpannya ke IndexedDB / lokal.
@@ -451,6 +499,7 @@ class NotifikasiAdzanService {
 
     notificationsReady.value = granted;
     exactAlarmsReady.value = exactGranted;
+    await refreshAndroidCapabilities();
     await _unlockAudioContext();
     return granted;
   }
@@ -467,7 +516,7 @@ class NotifikasiAdzanService {
 
     for (final slot in jadwal.toSlots(now)) {
       if (slot.timeText == hhmm) {
-        final minuteKey = '${jadwal.dateIso}_${slot.key}_$hhmm';
+        final minuteKey = '${jadwal.dateIso}_${slot.key}';
         _lastTriggeredMinuteKey = minuteKey;
         await prefs.setString(_prefLastTriggeredKey, minuteKey);
       }
@@ -482,7 +531,7 @@ class NotifikasiAdzanService {
             preDt.year == now.year &&
             preDt.month == now.month &&
             preDt.day == now.day) {
-          final preKey = 'pre_${jadwal.dateIso}_${slot.key}_$hhmm';
+          final preKey = 'pre_${jadwal.dateIso}_${slot.key}';
           _lastPreTriggeredMinuteKey = preKey;
           await prefs.setString(_prefLastPreTriggeredKey, preKey);
         }
@@ -495,6 +544,21 @@ class NotifikasiAdzanService {
     await _nativeAdzanChannel.invokeMethod<void>('openExactAlarmSettings');
   }
 
+  Future<void> refreshAndroidCapabilities() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final raw = await _nativeAdzanChannel.invokeMethod<Map<Object?, Object?>>(
+        'getAndroidCapabilities',
+      );
+      exactAlarmsReady.value = raw?['exactAlarms'] == true;
+      batteryOptimizationReady.value = raw?['batteryOptimized'] == true;
+      dndAccessReady.value = raw?['dndAccess'] == true;
+      fullScreenIntentReady.value = raw?['fullScreenIntent'] == true;
+    } catch (e) {
+      debugPrint('Gagal membaca kemampuan Android alarm: $e');
+    }
+  }
+
   Future<void> openBatteryOptimizationSettings() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     await _nativeAdzanChannel.invokeMethod<void>(
@@ -502,16 +566,30 @@ class NotifikasiAdzanService {
     );
   }
 
+  Future<void> openDndSettings() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    await _nativeAdzanChannel.invokeMethod<void>('openDndSettings');
+  }
+
+  Future<void> openFullScreenIntentSettings() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    await _nativeAdzanChannel.invokeMethod<void>(
+      'openFullScreenIntentSettings',
+    );
+  }
+
   Future<void> _unlockAudioContext() async {
     if (_audioUnlockedOnWeb && kIsWeb) return;
     try {
-      await _adzanPlayer.setReleaseMode(ReleaseMode.stop);
-      await _adzanPlayer.setVolume(1.0);
+      await _adzanPlayer
+          .setReleaseMode(ReleaseMode.stop)
+          .timeout(const Duration(seconds: 2));
+      await _adzanPlayer.setVolume(1.0).timeout(const Duration(seconds: 2));
       _audioUnlockedOnWeb = true;
       audioStatusNote.value ??= 'Audio alarm & adzan siap diputar.';
     } catch (e) {
       try {
-        await _adzanPlayer.setVolume(1.0);
+        await _adzanPlayer.setVolume(1.0).timeout(const Duration(seconds: 1));
       } catch (_) {}
       debugPrint('Warmup audio dilewati: $e');
     }
@@ -564,8 +642,8 @@ class NotifikasiAdzanService {
     );
   }
 
-  /// Menjadwalkan alarm waktu sholat DAN peringatan pra-sholat untuk hari ini + besok
-  /// agar Android tetap memberi alarm Subuh meskipun aplikasi dibuka setelah Isya.
+  /// Menjadwalkan alarm waktu sholat DAN peringatan pra-sholat untuk hari ini + horizon mendatang
+  /// hanya jika pengingat adzan sedang diaktifkan pengguna.
   Future<int> scheduleDailyPrayers({
     required JadwalSholat jadwal,
     required Map<String, bool> enabledPrayers,
@@ -574,6 +652,16 @@ class NotifikasiAdzanService {
   }) async {
     await initialize();
     await _cancelPrayerNotifications();
+
+    if (!masterReminderEnabled.value) {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          await _nativeAdzanChannel.invokeMethod<void>('cancelAlarms');
+        } catch (_) {}
+        nativeAlarmsReady.value = false;
+      }
+      return 0;
+    }
 
     final now = DateTime.now();
     var scheduledCount = 0;
@@ -638,7 +726,7 @@ class NotifikasiAdzanService {
     }
 
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      await _scheduleNativeAndroidAlarms(
+      nativeAlarmsReady.value = await _scheduleNativeAndroidAlarms(
         horizon: horizon,
         now: now,
         enabledPrayers: enabledPrayers,
@@ -688,20 +776,20 @@ class NotifikasiAdzanService {
             'preWarning': false,
             'audioPath': adzanSource.value == 'custom'
                 ? customAdzanAudio.value?.filePath
-                : bundledAdzanNativeIds.containsKey(adzanSource.value)
-                ? 'preset:${bundledAdzanNativeIds[adzanSource.value]}'
-                : null,
+                : 'preset:${bundledAdzanNativeIds[adzanSource.value] ?? 'adzan_mekkah'}',
           });
         }
       }
     }
 
     try {
-      final ok = await _nativeAdzanChannel.invokeMethod<bool>(
-        'scheduleAlarms',
-        {'alarms': alarms},
-      );
-      return ok ?? false;
+      final result = await _nativeAdzanChannel
+          .invokeMethod<Map<Object?, Object?>>('scheduleAlarms', {
+            'alarms': alarms,
+          });
+      final scheduledCount = (result?['scheduledCount'] as num?)?.toInt() ?? 0;
+      exactAlarmsReady.value = result?['exactPermission'] == true;
+      return scheduledCount > 0;
     } catch (e) {
       debugPrint('Gagal menjadwalkan alarm native Android: $e');
       return false;
@@ -795,14 +883,14 @@ class NotifikasiAdzanService {
     }
   }
 
-  /// Mengecek apakah menit saat ini cocok dengan peringatan pra-sholat maupun waktu sholat.
+  /// Mengecek apakah waktu saat ini cocok dengan peringatan pra-sholat maupun waktu sholat.
+  /// Menggunakan jendela toleransi 120 detik (dengan deduplication harian) agar throttling browser tidak melewatkan adzan.
   Future<void> tryTriggerForegroundAdzan({
     required JadwalSholat jadwal,
     required Map<String, bool> enabledPrayers,
     required DateTime now,
   }) async {
-    final hhmm =
-        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    if (!masterReminderEnabled.value) return;
 
     for (final slot in jadwal.toSlots(now)) {
       if (!(enabledPrayers[slot.key] ?? false)) continue;
@@ -812,12 +900,8 @@ class NotifikasiAdzanService {
         final preDt = slot.dateTime.subtract(
           Duration(minutes: preWarningMinutes.value),
         );
-        final preHhmm =
-            '${preDt.hour.toString().padLeft(2, '0')}:${preDt.minute.toString().padLeft(2, '0')}';
-        if (preHhmm == hhmm &&
-            preDt.year == now.year &&
-            preDt.month == now.month &&
-            preDt.day == now.day) {
+        final preDiffSec = now.difference(preDt).inSeconds;
+        if (preDiffSec >= 0 && preDiffSec <= 120) {
           await _firePreWarning(
             slot: slot,
             lokasi: jadwal.lokasi,
@@ -829,9 +913,10 @@ class NotifikasiAdzanService {
       }
 
       // 2. Cek waktu masuk sholat.
-      if (slot.timeText != hhmm) continue;
+      final diffSec = now.difference(slot.dateTime).inSeconds;
+      if (diffSec < 0 || diffSec > 120) continue;
 
-      final minuteKey = '${jadwal.dateIso}_${slot.key}_$hhmm';
+      final minuteKey = '${jadwal.dateIso}_${slot.key}';
       if (_lastTriggeredMinuteKey == minuteKey) {
         return;
       }
@@ -846,6 +931,12 @@ class NotifikasiAdzanService {
         location: jadwal.lokasi,
         triggeredAt: now,
       );
+
+      if (!kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          nativeAlarmsReady.value) {
+        return;
+      }
 
       await playAdzan(prayerName: slot.label);
       await showInstantNotification(
@@ -864,9 +955,7 @@ class NotifikasiAdzanService {
     required DateTime now,
     required String dateIso,
   }) async {
-    final hhmm =
-        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-    final preKey = 'pre_${dateIso}_${slot.key}_$hhmm';
+    final preKey = 'pre_${dateIso}_${slot.key}';
     if (_lastPreTriggeredMinuteKey == preKey) return;
 
     _lastPreTriggeredMinuteKey = preKey;
@@ -881,6 +970,12 @@ class NotifikasiAdzanService {
       isPreWarning: true,
       minutesBefore: minutesBefore,
     );
+
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        nativeAlarmsReady.value) {
+      return;
+    }
 
     await playPreWarning(prayerName: '${slot.label} ($minutesBefore mnt lagi)');
     await showInstantNotification(
@@ -924,8 +1019,8 @@ class NotifikasiAdzanService {
     _onAdzanStartedHook?.call();
 
     try {
-      await _adzanPlayer.stop();
-      await _adzanPlayer.setVolume(1.0);
+      await _adzanPlayer.stop().timeout(const Duration(seconds: 2));
+      await _adzanPlayer.setVolume(1.0).timeout(const Duration(seconds: 2));
     } catch (_) {}
 
     activeAdzanPrayer.value = prayerName;
@@ -959,7 +1054,9 @@ class NotifikasiAdzanService {
     final presetAsset = bundledAdzanAssetPaths[adzanSource.value];
     if (presetAsset != null) {
       try {
-        await _adzanPlayer.play(AssetSource(presetAsset));
+        await _adzanPlayer
+            .play(AssetSource(presetAsset))
+            .timeout(const Duration(seconds: 3));
         audioStatusNote.value =
             'Memutar preset bawaan "${bundledAdzanPresets[adzanSource.value]}".';
         return;
@@ -977,8 +1074,8 @@ class NotifikasiAdzanService {
     _onAdzanStartedHook?.call();
 
     try {
-      await _adzanPlayer.stop();
-      await _adzanPlayer.setVolume(1.0);
+      await _adzanPlayer.stop().timeout(const Duration(seconds: 2));
+      await _adzanPlayer.setVolume(1.0).timeout(const Duration(seconds: 2));
     } catch (_) {}
 
     activeAdzanPrayer.value = 'Pengingat $prayerName';
@@ -994,9 +1091,19 @@ class NotifikasiAdzanService {
       }
     }
 
+    try {
+      await _adzanPlayer
+          .play(AssetSource('audio/pre_warning.wav'))
+          .timeout(const Duration(seconds: 3));
+      audioStatusNote.value = 'Memutar nada peringatan Bib-Bib-Bib bawaan.';
+      return;
+    } catch (e) {
+      debugPrint('Nada pre_warning.wav gagal diputar: $e');
+    }
+
     isAdzanPlaying.value = false;
     activeAdzanPrayer.value = null;
-    audioStatusNote.value = 'Belum ada suara peringatan kustom yang dipilih.';
+    audioStatusNote.value = 'Gagal memutar suara peringatan.';
   }
 
   Future<bool> _playStoredAudio(StoredCustomAudio stored) async {
@@ -1018,20 +1125,40 @@ class NotifikasiAdzanService {
   }
 
   Future<void> _fallbackToBuiltInAdzan() async {
-    await _adzanPlayer.stop();
+    try {
+      await _adzanPlayer.stop().timeout(const Duration(seconds: 2));
+      await _adzanPlayer
+          .play(AssetSource('audio/adzan_mekkah.mp3'))
+          .timeout(const Duration(seconds: 3));
+      audioStatusNote.value =
+          'Menggunakan preset bawaan "Adzan Mekkah" sebagai cadangan.';
+      return;
+    } catch (_) {}
+
+    try {
+      await _adzanPlayer.stop().timeout(const Duration(seconds: 2));
+      await _adzanPlayer
+          .play(AssetSource('audio/pre_warning.wav'))
+          .timeout(const Duration(seconds: 3));
+      audioStatusNote.value = 'Memutar nada pengingat bawaan.';
+      return;
+    } catch (_) {}
+
     isAdzanPlaying.value = false;
     activeAdzanPrayer.value = null;
     audioStatusNote.value =
-        'Tidak ada suara adzan. Pilih "Suara Perangkat" terlebih dahulu.';
+        'Audio diblokir browser. Tekan "Aktifkan Notifikasi & Suara Adzan".';
   }
 
   Future<void> stopAdzan() async {
     try {
-      await _adzanPlayer.stop();
+      await _adzanPlayer.stop().timeout(const Duration(seconds: 2));
     } catch (_) {}
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       try {
-        await _nativeAdzanChannel.invokeMethod<void>('stopAdzan');
+        await _nativeAdzanChannel
+            .invokeMethod<void>('stopAdzan')
+            .timeout(const Duration(seconds: 2));
       } catch (_) {}
     }
     isAdzanPlaying.value = false;
@@ -1094,9 +1221,7 @@ class NotifikasiAdzanService {
         'body': 'أَرِحْنَا بِالصَّلَاةِ • Alarm native 5 detik berhasil dijadwalkan.',
         'audioPath': adzanSource.value == 'custom'
             ? customAdzanAudio.value?.filePath
-            : bundledAdzanNativeIds.containsKey(adzanSource.value)
-            ? 'preset:${bundledAdzanNativeIds[adzanSource.value]}'
-            : null,
+            : 'preset:${bundledAdzanNativeIds[adzanSource.value] ?? 'adzan_mekkah'}',
       });
       return;
     }

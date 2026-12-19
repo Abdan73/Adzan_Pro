@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -7,7 +9,6 @@ import '../services/notifikasi_adzan_service.dart';
 import '../utils/hijri_converter.dart';
 import '../widgets/hadith_carousel.dart';
 import '../widgets/iconic_mosque_logo.dart';
-import '../widgets/islamic_pattern_painter.dart';
 
 /// Tab 1: Jadwal Sholat harian, Live Countdown, Carousel Hadits,
 /// serta pengaturan Notifikasi, Audio Perangkat (IndexedDB/Lokal), & Peringatan Pra-Sholat.
@@ -25,6 +26,7 @@ class JadwalTab extends StatelessWidget {
     required this.onPickCity,
     required this.onTogglePrayer,
     required this.onEnableNotificationsAndAudio,
+    required this.onDisableNotificationsAndAudio,
     required this.onRescheduleRequested,
   });
 
@@ -39,6 +41,7 @@ class JadwalTab extends StatelessWidget {
   final VoidCallback onPickCity;
   final Future<void> Function(String key, bool value) onTogglePrayer;
   final Future<void> Function() onEnableNotificationsAndAudio;
+  final Future<void> Function() onDisableNotificationsAndAudio;
   final Future<void> Function() onRescheduleRequested;
 
   @override
@@ -139,6 +142,7 @@ class JadwalTab extends StatelessWidget {
             lokasi: currentJadwal.lokasi,
             scheduledCount: scheduledCount,
             onEnableNotificationsAndAudio: onEnableNotificationsAndAudio,
+            onDisableNotificationsAndAudio: onDisableNotificationsAndAudio,
             onRescheduleRequested: onRescheduleRequested,
           ),
           if (errorMessage != null) ...[
@@ -230,194 +234,500 @@ class _HeroCountdownCard extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
-        child: CustomPaint(
-          painter: const IslamicPatternPainter(),
-          child: Padding(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    InkWell(
-                      onTap: onPickCity,
-                      borderRadius: BorderRadius.circular(20),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.2),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.location_on_rounded,
-                              size: 16,
-                              color: Color(0xFFFBBF24),
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                jadwal.lokasi,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.edit_location_alt_outlined,
-                              size: 14,
-                              color: Colors.white70,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFD97706),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        nextInfo?.isTomorrow == true ? 'Besok' : 'Berikutnya',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Image.asset(
+                'assets/images/baiturrahman.jpg',
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+              ),
+            ),
+            Positioned.fill(
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x99064E3B), Color(0xCC041F17)],
+                  ),
                 ),
-                const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.12),
-                    ),
-                  ),
-                  child: Row(
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          gregorian,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                        child: InkWell(
+                          onTap: onPickCity,
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.2),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.location_on_rounded,
+                                  size: 16,
+                                  color: Color(0xFFFBBF24),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    jadwal.lokasi,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.edit_location_alt_outlined,
+                                  size: 14,
+                                  color: Colors.white70,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        hijri.formatted,
-                        textDirection: TextDirection.rtl,
-                        style: const TextStyle(
-                          color: Color(0xFFFBBF24),
-                          fontFamily: 'AmiriNaskh',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD97706),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(
+                          nextInfo?.isTomorrow == true ? 'Besok' : 'Berikutnya',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 14),
-                if (nextInfo != null) ...[
-                  Text(
-                    'Menuju Waktu ${nextInfo!.slot.label} (${nextInfo!.slot.timeText})',
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
+                  const SizedBox(height: 10),
+                  InkWell(
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => HijriCalendarDialog(initialDate: now),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    countdownText,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 42,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.5,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: const Color(0xFFFBBF24).withValues(alpha: 0.35),
-                    ),
-                  ),
-                  child: const Row(
-                    children: [
-                      IconicMosqueLogo(size: 34, showBadgeBackground: false),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'يَا بِلَالُ أَرِحْنَا بِالصَّلَاةِ',
-                              style: TextStyle(
-                                fontFamily: 'AmiriNaskh',
-                                color: Color(0xFFFBBF24),
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              '"Wahai Bilal, istirahatkan kami dengan sholat."',
-                              style: TextStyle(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.12),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              gregorian,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 12,
-                                fontStyle: FontStyle.italic,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                          ],
+                          ),
+                          const SizedBox(width: 8),
+                          const Icon(
+                            Icons.calendar_month_rounded,
+                            size: 17,
+                            color: Color(0xFFFBBF24),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            hijri.formatted,
+                            textDirection: TextDirection.rtl,
+                            style: const TextStyle(
+                              color: Color(0xFFFBBF24),
+                              fontFamily: 'AmiriNaskh',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  if (nextInfo != null) ...[
+                    Text(
+                      'Menuju Waktu ${nextInfo!.slot.label} (${nextInfo!.slot.timeText})',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      countdownText,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 42,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.5,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class HeroMosqueCarousel extends StatefulWidget {
+  const HeroMosqueCarousel({super.key});
+
+  static const List<(String, String)> _slides = [
+    ('assets/images/baiturrahman.jpg', 'Masjid Raya Baiturrahman'),
+    ('assets/images/istiqlal.jpg', 'Masjid Istiqlal'),
+    ('assets/images/masjid_agung_jawa_tengah.jpg', 'Masjid Agung Jawa Tengah'),
+    (
+      'assets/images/masjid_agung_al_faruq_sangatta.jpg',
+      'Masjid Agung Al-Faruq',
+    ),
+  ];
+
+  @override
+  State<HeroMosqueCarousel> createState() => _HeroMosqueCarouselState();
+}
+
+class _HeroMosqueCarouselState extends State<HeroMosqueCarousel> {
+  final PageController _controller = PageController();
+  Timer? _timer;
+  int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !_controller.hasClients) return;
+      final next = (_currentIndex + 1) % HeroMosqueCarousel._slides.length;
+      _controller.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: SizedBox(
+        height: 158,
+        child: Stack(
+          children: [
+            PageView.builder(
+              controller: _controller,
+              itemCount: HeroMosqueCarousel._slides.length,
+              onPageChanged: (index) {
+                setState(() => _currentIndex = index);
+              },
+              itemBuilder: (_, index) {
+                final slide = HeroMosqueCarousel._slides[index];
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.asset(slide.$1, fit: BoxFit.cover),
+                    Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Color(0xD9000000)],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          const IconicMosqueLogo(
+                            size: 34,
+                            showBadgeBackground: false,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  slide.$2,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const Text(
+                                  'يَا بِلَالُ أَرِحْنَا بِالصَّلَاةِ',
+                                  style: TextStyle(
+                                    fontFamily: 'AmiriNaskh',
+                                    color: Color(0xFFFBBF24),
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            Positioned(
+              right: 10,
+              top: 10,
+              child: Row(
+                children: List.generate(
+                  HeroMosqueCarousel._slides.length,
+                  (index) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    width: index == _currentIndex ? 16 : 6,
+                    height: 6,
+                    margin: const EdgeInsets.only(left: 4),
+                    decoration: BoxDecoration(
+                      color: index == _currentIndex
+                          ? const Color(0xFFFBBF24)
+                          : Colors.white70,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class HijriCalendarDialog extends StatefulWidget {
+  const HijriCalendarDialog({super.key, required this.initialDate});
+
+  final DateTime initialDate;
+
+  @override
+  State<HijriCalendarDialog> createState() => _HijriCalendarDialogState();
+}
+
+class _HijriCalendarDialogState extends State<HijriCalendarDialog> {
+  late DateTime _anchor;
+
+  @override
+  void initState() {
+    super.initState();
+    _anchor = widget.initialDate;
+  }
+
+  DateTime _findMonthStart() {
+    final current = HijriConverter.toHijri(_anchor);
+    var candidate = _anchor;
+    for (var i = 0; i < 35; i++) {
+      final hijri = HijriConverter.toHijri(candidate);
+      if (hijri.year == current.year &&
+          hijri.month == current.month &&
+          hijri.day == 1) {
+        return candidate;
+      }
+      candidate = candidate.subtract(const Duration(days: 1));
+    }
+    return _anchor;
+  }
+
+  int _monthLength(DateTime start) {
+    final current = HijriConverter.toHijri(start);
+    final after29Days = HijriConverter.toHijri(
+      start.add(const Duration(days: 29)),
+    );
+    return after29Days.year == current.year &&
+            after29Days.month == current.month
+        ? 30
+        : 29;
+  }
+
+  void _moveMonth(int direction) {
+    final start = _findMonthStart();
+    setState(() {
+      _anchor = direction < 0
+          ? start.subtract(const Duration(days: 1))
+          : start.add(const Duration(days: 30));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final start = _findMonthStart();
+    final hijri = HijriConverter.toHijri(start);
+    final monthLength = _monthLength(start);
+    final offset = start.weekday % 7;
+    final today = DateTime.now();
+    const weekDays = ['Ahad', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+    return AlertDialog(
+      title: Row(
+        children: [
+          IconButton(
+            tooltip: 'Bulan sebelumnya',
+            onPressed: () => _moveMonth(-1),
+            icon: const Icon(Icons.chevron_left_rounded),
+          ),
+          Expanded(
+            child: Text(
+              '${hijri.monthName} ${hijri.year} H',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Bulan berikutnya',
+            onPressed: () => _moveMonth(1),
+            icon: const Icon(Icons.chevron_right_rounded),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: weekDays.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 7,
+                mainAxisExtent: 32,
+              ),
+              itemBuilder: (_, index) => Center(
+                child: Text(
+                  weekDays[index],
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: 42,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 7,
+                mainAxisExtent: 48,
+              ),
+              itemBuilder: (_, index) {
+                final day = index - offset + 1;
+                if (day < 1 || day > monthLength) {
+                  return const SizedBox.shrink();
+                }
+                final date = start.add(Duration(days: day - 1));
+                final isToday =
+                    date.year == today.year &&
+                    date.month == today.month &&
+                    date.day == today.day;
+                return Container(
+                  margin: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: isToday
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        '$day',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: isToday
+                              ? Theme.of(context).colorScheme.onPrimary
+                              : Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
+                      Text(
+                        '${date.day}',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: isToday
+                              ? Theme.of(context).colorScheme.onPrimary
+                              : Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
                   ),
-                ),
-              ],
+                );
+              },
             ),
-          ),
+          ],
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Tutup'),
+        ),
+      ],
     );
   }
 }
@@ -428,6 +738,7 @@ class _NotificationAndAudioCard extends StatefulWidget {
     required this.lokasi,
     required this.scheduledCount,
     required this.onEnableNotificationsAndAudio,
+    required this.onDisableNotificationsAndAudio,
     required this.onRescheduleRequested,
   });
 
@@ -435,6 +746,7 @@ class _NotificationAndAudioCard extends StatefulWidget {
   final String lokasi;
   final int scheduledCount;
   final Future<void> Function() onEnableNotificationsAndAudio;
+  final Future<void> Function() onDisableNotificationsAndAudio;
   final Future<void> Function() onRescheduleRequested;
 
   @override
@@ -487,77 +799,98 @@ class _NotificationAndAudioCardState extends State<_NotificationAndAudioCard> {
                   ),
                 ),
                 ValueListenableBuilder<bool>(
-                  valueListenable: adzanService.notificationsReady,
-                  builder: (_, ready, _) => Chip(
-                    visualDensity: VisualDensity.compact,
-                    avatar: Icon(
-                      ready ? Icons.check_circle : Icons.info_outline,
-                      size: 16,
-                      color: ready
-                          ? const Color(0xFF047857)
-                          : const Color(0xFFD97706),
-                    ),
-                    label: Text(
-                      kIsWeb
-                          ? '$scheduledCount Alarm Web'
-                          : (ready
-                                ? '$scheduledCount Alarm Aktif'
-                                : 'Perlu Izin'),
-                      style: const TextStyle(fontSize: 12),
+                  valueListenable: adzanService.masterReminderEnabled,
+                  builder: (_, masterOn, _) => ValueListenableBuilder<bool>(
+                    valueListenable: adzanService.notificationsReady,
+                    builder: (_, ready, _) => Chip(
+                      visualDensity: VisualDensity.compact,
+                      avatar: Icon(
+                        masterOn
+                            ? Icons.check_circle
+                            : Icons.notifications_off_outlined,
+                        size: 16,
+                        color: masterOn
+                            ? const Color(0xFF047857)
+                            : const Color(0xFFD97706),
+                      ),
+                      label: Text(
+                        !masterOn
+                            ? 'Nonaktif'
+                            : (kIsWeb
+                                  ? 'Aktif ($scheduledCount Web)'
+                                  : (ready
+                                        ? 'Aktif Terus ($scheduledCount)'
+                                        : 'Aktif (Perlu Izin OS)')),
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                FilledButton.icon(
-                  onPressed: widget.onEnableNotificationsAndAudio,
-                  icon: const Icon(Icons.volume_up_rounded),
-                  label: const Text('Aktifkan Notifikasi & Suara Adzan'),
-                ),
-                ValueListenableBuilder<bool>(
-                  valueListenable: adzanService.isAdzanPlaying,
-                  builder: (_, playing, _) {
-                    if (playing) {
-                      return FilledButton.tonalIcon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: theme.colorScheme.errorContainer,
-                          foregroundColor: theme.colorScheme.onErrorContainer,
-                        ),
-                        onPressed: adzanService.stopAdzan,
-                        icon: const Icon(Icons.stop_circle_rounded),
-                        label: const Text('Hentikan Adzan'),
-                      );
-                    }
-                    return OutlinedButton.icon(
-                      onPressed: adzanService.testAdzanDanNotifikasi,
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('Uji Adzan'),
-                    );
-                  },
-                ),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    await adzanService.scheduleSimulationInFiveSeconds(
-                      lokasi: lokasi,
-                    );
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Simulasi dijadwalkan: notifikasi & adzan akan muncul dalam 5 detik.',
-                        ),
+            ValueListenableBuilder<bool>(
+              valueListenable: adzanService.masterReminderEnabled,
+              builder: (_, masterOn, _) => Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  if (!masterOn)
+                    FilledButton.icon(
+                      onPressed: widget.onEnableNotificationsAndAudio,
+                      icon: const Icon(Icons.volume_up_rounded),
+                      label: const Text('Aktifkan Notifikasi & Suara Adzan'),
+                    )
+                  else
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: theme.colorScheme.error,
+                        side: BorderSide(color: theme.colorScheme.error),
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.timer_outlined),
-                  label: const Text('Simulasi 5 Detik'),
-                ),
-              ],
+                      onPressed: widget.onDisableNotificationsAndAudio,
+                      icon: const Icon(Icons.notifications_off_rounded),
+                      label: const Text('Nonaktifkan Notifikasi Adzan'),
+                    ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: adzanService.isAdzanPlaying,
+                    builder: (_, playing, _) {
+                      if (playing) {
+                        return FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: theme.colorScheme.errorContainer,
+                            foregroundColor: theme.colorScheme.onErrorContainer,
+                          ),
+                          onPressed: adzanService.stopAdzan,
+                          icon: const Icon(Icons.stop_circle_rounded),
+                          label: const Text('Hentikan Adzan'),
+                        );
+                      }
+                      return OutlinedButton.icon(
+                        onPressed: adzanService.testAdzanDanNotifikasi,
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('Uji Adzan'),
+                      );
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await adzanService.scheduleSimulationInFiveSeconds(
+                        lokasi: lokasi,
+                      );
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Simulasi dijadwalkan: notifikasi & adzan akan muncul dalam 5 detik.',
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.timer_outlined),
+                    label: const Text('Simulasi 5 Detik'),
+                  ),
+                ],
+              ),
             ),
             if (!kIsWeb)
               Padding(
@@ -566,15 +899,71 @@ class _NotificationAndAudioCardState extends State<_NotificationAndAudioCard> {
                   spacing: 8,
                   runSpacing: 6,
                   children: [
-                    TextButton.icon(
-                      onPressed: adzanService.openExactAlarmSettings,
-                      icon: const Icon(Icons.alarm_rounded, size: 18),
-                      label: const Text('Izin Alarm Tepat'),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: adzanService.exactAlarmsReady,
+                      builder: (_, exactReady, _) => TextButton.icon(
+                        onPressed: adzanService.openExactAlarmSettings,
+                        icon: Icon(
+                          exactReady
+                              ? Icons.alarm_on_rounded
+                              : Icons.alarm_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          exactReady ? 'Alarm Tepat Aktif' : 'Izin Alarm Tepat',
+                        ),
+                      ),
                     ),
-                    TextButton.icon(
-                      onPressed: adzanService.openBatteryOptimizationSettings,
-                      icon: const Icon(Icons.battery_alert_rounded, size: 18),
-                      label: const Text('Izinkan Latar Belakang'),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: adzanService.batteryOptimizationReady,
+                      builder: (_, batteryReady, _) => TextButton.icon(
+                        onPressed: adzanService.openBatteryOptimizationSettings,
+                        icon: Icon(
+                          batteryReady
+                              ? Icons.battery_charging_full_rounded
+                              : Icons.battery_alert_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          batteryReady
+                              ? 'Latar Belakang Diizinkan'
+                              : 'Izinkan Latar Belakang',
+                        ),
+                      ),
+                    ),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: adzanService.dndAccessReady,
+                      builder: (_, dndReady, _) => TextButton.icon(
+                        onPressed: adzanService.openDndSettings,
+                        icon: Icon(
+                          dndReady
+                              ? Icons.notifications_active_rounded
+                              : Icons.notifications_off_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          dndReady
+                              ? 'Akses Jangan Ganggu Aktif'
+                              : 'Izinkan Jangan Ganggu',
+                        ),
+                      ),
+                    ),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: adzanService.fullScreenIntentReady,
+                      builder: (_, fullScreenReady, _) => TextButton.icon(
+                        onPressed: adzanService.openFullScreenIntentSettings,
+                        icon: Icon(
+                          fullScreenReady
+                              ? Icons.open_in_full_rounded
+                              : Icons.fullscreen_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          fullScreenReady
+                              ? 'Pop-up Layar Penuh Aktif'
+                              : 'Izin Pop-up Layar Penuh',
+                        ),
+                      ),
                     ),
                   ],
                 ),
